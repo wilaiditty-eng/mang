@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>เกม พ่นใยใส่เหล่าร้าย</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Mitr:wght@300;400;500;600&display=swap" rel="stylesheet">
+    
+    <style>
+        body {
+            font-family: 'Mitr', sans-serif;
+            margin: 0;
+            overflow: hidden;
+            background-color: #111;
+            touch-action: none; /* Prevent scroll on mobile */
+        }
+        
+        .game-title {
+            text-shadow: 0 0 10px #ff00ff, 0 0 20px #ff00ff, 0 0 30px #ffffff;
+            animation: pulse-glow 2s infinite alternate;
+        }
+
+        .btn-bounce {
+            transition: transform 0.1s;
+        }
+        .btn-bounce:active {
+            transform: scale(0.9);
+        }
+
+        @keyframes pulse-glow {
+            from { text-shadow: 0 0 10px #ff00ff, 0 0 20px #ff00ff, 2px 2px 0px #000; }
+            to { text-shadow: 0 0 20px #ff00aa, 0 0 30px #ff00aa, 4px 4px 0px #000; }
+        }
+
+        @keyframes float {
+            0% { transform: translateY(0px); }
+            50% { transform: translateY(-10px); }
+            100% { transform: translateY(0px); }
+        }
+
+        .floating {
+            animation: float 3s ease-in-out infinite;
+        }
+        
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        /* Outline text for canvas context equivalent in CSS */
+        .text-outline {
+            color: white;
+            text-shadow: 
+                -2px -2px 0 #000,
+                 2px -2px 0 #000,
+                -2px  2px 0 #000,
+                 2px  2px 0 #000,
+                 0px  4px 10px rgba(0,0,0,0.8);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Video Element for MediaPipe (Hidden) -->
+    <video id="webcam" autoplay playsinline style="display: none;"></video>
+
+    <!-- Main Game Canvas -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- UI Overlay: Top Bar (Small, unobtrusive) -->
+    <div id="hud" class="absolute top-0 left-0 w-full p-2 flex justify-between items-start pointer-events-none hidden z-10">
+        <div class="flex flex-col">
+            <div class="text-yellow-400 font-bold text-lg text-outline">พลัง: <span id="scoreDisplay">0</span></div>
+            <div class="text-white font-bold text-sm text-outline">เกม: พ่นใยใส่เหล่าร้าย (มาตรา กด)</div>
+        </div>
+        <div class="text-white font-bold text-xl text-outline">เวลา: <span id="timeDisplay" class="text-red-400">90</span>s</div>
+    </div>
+
+    <!-- UI Overlay: Start Screen -->
+    <div id="startScreen" class="absolute inset-0 flex flex-col items-center justify-center bg-black/80 z-20">
+        <div class="text-center p-8 bg-purple-900/40 rounded-3xl border-4 border-purple-500 backdrop-blur-md shadow-[0_0_40px_rgba(168,85,247,0.5)] max-w-lg w-11/12">
+            <h1 class="text-5xl md:text-6xl font-bold text-white mb-4 game-title">พ่นใยใส่เหล่าร้าย</h1>
+            <h2 class="text-2xl text-yellow-300 font-semibold mb-2 text-outline">วิชาภาษาไทย เรื่อง มาตรา กด (ไม่ตรงตามมาตรา)</h2>
+            <p class="text-white text-lg mb-6 drop-shadow-md">
+                ใช้มือเพื่อเล็ง 🖐 และ <b>กำมือ</b> ✊ เพื่อปล่อยใยแมงมุมจับลูกไฟที่มีคำ <b>"มาตรา กด (ไม่ตรงตามมาตรา)"</b> ให้ถูกต้อง!<br>
+                <span class="text-sm text-gray-300">กรุณาอนุญาตการใช้งานกล้องเพื่อเล่น AR</span>
+            </p>
+            <button id="startBtn" class="btn-bounce bg-gradient-to-r from-purple-500 to-pink-500 text-white font-bold text-2xl py-3 px-10 rounded-full shadow-[0_0_20px_rgba(236,72,153,0.8)] border-2 border-white hover:scale-105 transition-transform">
+                เริ่มเกม 🕷️
+            </button>
+            <div id="loadingStatus" class="text-yellow-300 mt-4 text-sm animate-pulse hidden">กำลังโหลดระบบ AR...</div>
+        </div>
+    </div>
+
+    <!-- UI Overlay: Game Over Screen -->
+    <div id="gameOverScreen" class="absolute inset-0 flex flex-col items-center justify-center bg-black/90 z-30 hidden">
+        <div class="text-center p-8 bg-blue-900/60 rounded-3xl border-4 border-blue-400 backdrop-blur-md max-w-lg w-11/12">
+            <h1 class="text-5xl font-bold text-white mb-2 text-outline">หมดเวลา!</h1>
+            <h2 class="text-3xl text-yellow-400 font-bold mb-6 text-outline">พลังที่รวบรวมได้: <span id="finalScore">0</span></h2>
+            <div class="flex flex-col gap-4">
+                <button id="restartBtn" class="btn-bounce bg-gradient-to-r from-blue-500 to-teal-400 text-white font-bold text-xl py-3 px-8 rounded-full border-2 border-white shadow-[0_0_20px_rgba(45,212,191,0.8)]">
+                    เล่นอีกครั้ง 🔄
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Import MediaPipe Modules -->
+    <script type="module">
+        import {
+            HandLandmarker,
+            FilesetResolver
+        } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3";
+
+        // Game Constants & Data
+        const CORRECT_WORDS = ['อาจ', 'อำนาจ', 'บวช', 'ราช', 'ก๊าซ', 'กฎ', 'ปรากฏ', 'รัฐ', 'อิฐ', 'ครุฑ', 'พัฒน์', 'จิต', 'ชีวิต', 'สัตว์', 'รถ', 'สามารถ', 'บท', 'บาท', 'พุธ', 'โกรธ', 'อาวุธ', 'ทิศ', 'ประเทศ', 'อากาศ', 'โทษ', 'กระดาษ', 'พิเศษ', 'โอกาส', 'รส', 'รหัส'];
+        const WRONG_WORDS = ['บุญ', 'เชิญ', 'คุณ', 'บริเวณ', 'อาหาร', 'จราจร', 'รางวัล', 'พาล', 'วาฬ', 'ทมิฬ', 'เลข', 'สุนัข', 'สุข', 'บริจาค', 'นาค', 'วิหค', 'โชค', 'ประโยค', 'เมฆ', 'พยัคฆ์', 'รูป', 'บาป', 'สาป', 'ภาพ', 'เคารพ', 'ศัพท์', 'ยีราฟ', 'กราฟ', 'โลภ', 'ลาภ'];
+        const GAME_DURATION = 90;
+
+        // Image Assets
+        const ASSETS = {
+            bg: 'https://i.postimg.cc/43Grmg6M/r-pphaph-Codex-27-s-kh-2569-19-00-17.png',
+            web: 'https://i.postimg.cc/vBNqLFnY/r-pphaph-Codex-27-s-kh-2569-19-00-34.png',
+            hand: 'https://i.postimg.cc/Zq1jCFtG/r-pphaph-Codex-27-s-kh-2569-19-14-54.png',
+            caught: 'https://i.postimg.cc/h48MtdyS/CA955B2B-D078-40F3-A98F-C2807B5CBC39.png',
+            fireball: 'https://i.postimg.cc/4487P4n8/r-pphaph-Codex-27-s-kh-2569-19-11-37.png'
+        };
+
+        const loadedImages = {};
+        let imagesLoadedCount = 0;
+        const totalImages = Object.keys(ASSETS).length;
+
+        // Game State
+        let gameState = 'START'; // START, PLAYING, GAMEOVER
+        let score = 0;
+        let timeLeft = GAME_DURATION;
+        let lastTime = 0;
+        let timerInterval;
+        let fireballs = [];
+        let activeWebs = [];
+        let particles = [];
+        
+        // Hand Tracking State
+        let handLandmarker = undefined;
+        let webcamRunning = false;
+        let lastVideoTime = -1;
+        let currentHand = { x: -1000, y: -1000, isFist: false, cursorX: -1000, cursorY: -1000 };
+        let canShoot = true; // Cooldown flag
+
+        // DOM Elements
+        const video = document.getElementById("webcam");
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+        const startScreen = document.getElementById("startScreen");
+        const gameOverScreen = document.getElementById("gameOverScreen");
+        const hud = document.getElementById("hud");
+        const scoreDisplay = document.getElementById("scoreDisplay");
+        const timeDisplay = document.getElementById("timeDisplay");
+        const finalScore = document.getElementById("finalScore");
+        const startBtn = document.getElementById("startBtn");
+        const restartBtn = document.getElementById("restartBtn");
+        const loadingStatus = document.getElementById("loadingStatus");
+
+        // Load Images
+        function preloadImages() {
+            for (let key in ASSETS) {
+                const img = new Image();
+                img.crossOrigin = "Anonymous";
+                img.src = ASSETS[key];
+                img.onload = () => {
+                    imagesLoadedCount++;
+                    if (imagesLoadedCount === totalImages) {
+                        console.log("All images loaded");
+                    }
+                };
+                loadedImages[key] = img;
+            }
+        }
+
+        // Setup Resize handling
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // Audio System (Web Speech + Tone.js)
+        let bgmSynth, bgmLoop;
+        
+        function initAudio() {
+            // Background Music Setup using Tone.js (Simple fun arpeggio)
+            bgmSynth = new Tone.PolySynth(Tone.Synth, {
+                oscillator: { type: "triangle" },
+                envelope: { attack: 0.1, decay: 0.2, sustain: 0.5, release: 0.8 }
+            }).toDestination();
+            bgmSynth.volume.value = -15; // Lower volume
+
+            const notes = ["C4", "E4", "G4", "A4", "C5", "A4", "G4", "E4"];
+            let step = 0;
+            
+            Tone.Transport.scheduleRepeat((time) => {
+                if(gameState === 'PLAYING') {
+                    bgmSynth.triggerAttackRelease(notes[step % notes.length], "8n", time);
+                    step++;
+                }
+            }, "8n");
+
+            // Unlock Web Speech API
+            const utterance = new SpeechSynthesisUtterance("");
+            utterance.volume = 0;
+            window.speechSynthesis.speak(utterance);
+        }
+
+        function playVoice(type) {
+            const utterance = new SpeechSynthesisUtterance();
+            utterance.lang = 'th-TH';
+            utterance.rate = 1.2;
+            utterance.pitch = 1.5; // Cute voice
+            
+            if (type === 'correct') {
+                utterance.text = 'ถูกต้องแล้วค่ะ';
+                utterance.volume = 1;
+            } else {
+                utterance.text = 'ลองใหม่อีกครั้งนะคะ';
+                utterance.volume = 1;
+            }
+            window.speechSynthesis.speak(utterance);
+        }
+
+        function playSoundEffect(type) {
+            if(!bgmSynth) return;
+            const sfxSynth = new Tone.Synth().toDestination();
+            if(type === 'shoot') {
+                sfxSynth.triggerAttackRelease("C6", "16n");
+            } else if (type === 'explode') {
+                const noise = new Tone.NoiseSynth({
+                    noise: { type: "brown" },
+                    envelope: { attack: 0.01, decay: 0.3, sustain: 0 }
+                }).toDestination();
+                noise.triggerAttackRelease("8n");
+            }
+        }
+
+        // Initialize MediaPipe
+        async function initializeHandTracking() {
+            const vision = await FilesetResolver.forVisionTasks(
+                "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm"
+            );
+            handLandmarker = await HandLandmarker.createFromOptions(vision, {
+                baseOptions: {
+                    modelAssetPath: `https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task`,
+                    delegate: "GPU"
+                },
+                runningMode: "VIDEO",
+                numHands: 1
+            });
+        }
+
+        // Start Camera
+        async function enableCam() {
+            if (!handLandmarker) {
+                console.log("Wait! objectDetector not loaded yet.");
+                return false;
+            }
+
+            const constraints = {
+                video: { facingMode: "user", width: 640, height: 480 }
+            };
+
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia(constraints);
+                video.srcObject = stream;
+                video.addEventListener("loadeddata", () => {
+                    webcamRunning = true;
+                });
+                return true;
+            } catch (err) {
+                console.error("Camera access denied or failed.", err);
+                alert("กรุณาเปิดกล้องเพื่อเล่นเกมด้วยระบบ AR");
+                return false;
+            }
+        }
+
+        // --- Game Classes ---
+
+        class Fireball {
+            constructor() {
+                this.width = canvas.width * 0.15; // Responsive size
+                this.width = Math.max(80, Math.min(this.width, 150));
+                this.height = this.width;
+                
+                // Spawn logic - keep away from extreme edges
+                this.x = Math.random() * (canvas.width - this.width*2) + this.width;
+                this.y = -this.height - (Math.random() * 200); 
+                
+                // Falling speed
+                this.speed = (canvas.height * 0.001) + (Math.random() * (canvas.height * 0.001));
+                
+                // Decide if correct or wrong
+                this.isCorrect = Math.random() > 0.5;
+                const wordList = this.isCorrect ? CORRECT_WORDS : WRONG_WORDS;
+                this.word = wordList[Math.floor(Math.random() * wordList.length)];
+                
+                this.state = 'falling'; // falling, caught, exploding
+                this.stateTimer = 0;
+                this.alpha = 1;
+            }
+
+            update(deltaTime) {
+                if (this.state === 'falling') {
+                    this.y += this.speed * (deltaTime / 16);
+                } else {
+                    this.stateTimer -= deltaTime;
+                    if(this.state === 'caught') {
+                        this.y -= (canvas.height * 0.005) * (deltaTime/16); // float up slightly
+                        this.alpha = Math.max(0, this.stateTimer / 1000); // fade out
+                    } else if (this.state === 'exploding') {
+                        this.alpha = Math.max(0, this.stateTimer / 500);
+                    }
+                }
+            }
+
+            draw(ctx) {
+                ctx.save();
+                ctx.globalAlpha = this.alpha;
+                
+                // Draw Image based on state
+                let imgToDraw = loadedImages.fireball;
+                if (this.state === 'caught') imgToDraw = loadedImages.caught;
+                
+                if (imgToDraw && imgToDraw.complete) {
+                    if (this.state === 'exploding') {
+                        // Simple explosion effect (shake and scale)
+                        const shake = (Math.random() - 0.5) * 20;
+                        ctx.translate(this.x + this.width/2 + shake, this.y + this.height/2 + shake);
+                        ctx.scale(1 + (500-this.stateTimer)/500, 1 + (500-this.stateTimer)/500);
+                        ctx.translate(-(this.x + this.width/2), -(this.y + this.height/2));
+                        // Red tint via composite operation not fully cross-browser reliable, skipping for performance, just scaling.
+                    }
+
+                    ctx.drawImage(imgToDraw, this.x, this.y, this.width, this.height);
+                }
+
+                // Draw Text (Below fireball)
+                if (this.state === 'falling') {
+                    ctx.font = `bold ${this.width * 0.3}px Mitr`;
+                    ctx.textAlign = 'center';
+                    
+                    // Black outline for readability
+                    ctx.lineWidth = 4;
+                    ctx.strokeStyle = '#000000';
+                    ctx.strokeText(this.word, this.x + this.width/2, this.y + this.height + (this.width*0.2));
+                    
+                    // White text fill
+                    ctx.fillStyle = '#FFFFFF';
+                    ctx.fillText(this.word, this.x + this.width/2, this.y + this.height + (this.width*0.2));
+                }
+
+                ctx.restore();
+            }
+
+            checkCollision(cursorX, cursorY, hitRadius) {
+                if (this.state !== 'falling') return false;
+                // Center of fireball
+                const cx = this.x + this.width/2;
+                const cy = this.y + this.height/2;
+                // Radius approximation for collision
+                const r = this.width/2;
+                
+                const dist = Math.hypot(cursorX - cx, cursorY - cy);
+                return dist < r + hitRadius;
+            }
+        }
+
+        class WebShoot {
+            constructor(startX, startY, targetX, targetY) {
+                this.x = startX;
+                this.y = startY;
+                this.targetX = targetX;
+                this.targetY = targetY;
+                this.progress = 0;
+                this.active = true;
+            }
+            update(deltaTime) {
+                this.progress += (deltaTime / 200); // reaches target in ~200ms
+                if (this.progress >= 1) {
+                    this.active = false;
+                }
+            }
+            draw(ctx) {
+                if(!this.active) return;
+                const currentX = this.x + (this.targetX - this.x) * this.progress;
+                const currentY = this.y + (this.targetY - this.y) * this.progress;
+                
+                const size = 60 + (40 * this.progress); // grows as it travels
+                
+                if (loadedImages.web && loadedImages.web.complete) {
+                    ctx.drawImage(loadedImages.web, currentX - size/2, currentY - size/2, size, size);
+                }
+                
+                // Draw connecting line
+                ctx.beginPath();
+                ctx.moveTo(this.x, this.y);
+                ctx.lineTo(currentX, currentY);
+                ctx.strokeStyle = "rgba(255, 255, 255, 0.5)";
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            }
+        }
+
+        class Particle {
+            constructor(x, y, color) {
+                this.x = x;
+                this.y = y;
+                this.vx = (Math.random() - 0.5) * 10;
+                this.vy = (Math.random() - 0.5) * 10;
+                this.life = 1;
+                this.color = color;
+            }
+            update(deltaTime) {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.life -= deltaTime / 500;
+            }
+            draw(ctx) {
+                if (this.life <= 0) return;
+                ctx.globalAlpha = Math.max(0, this.life);
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, 5, 0, Math.PI*2);
+                ctx.fill();
+                ctx.globalAlpha = 1;
+            }
+        }
+
+        // --- Core Functions ---
+
+        function spawnFireballs() {
+            // Keep exactly 4 words on screen as requested
+            while (fireballs.length < 4) {
+                // Ensure they don't overlap too much on X axis during spawn
+                let newFb;
+                let overlap;
+                let attempts = 0;
+                do {
+                    newFb = new Fireball();
+                    overlap = false;
+                    for (let fb of fireballs) {
+                        if (Math.abs(fb.x - newFb.x) < newFb.width && fb.y < 0) {
+                            overlap = true;
+                            break;
+                        }
+                    }
+                    attempts++;
+                } while (overlap && attempts < 10);
+                
+                fireballs.push(newFb);
+            }
+        }
+
+        function createExplosion(x, y, isCorrect) {
+            const color = isCorrect ? '#00FF00' : '#FF0000';
+            for(let i=0; i<20; i++) {
+                particles.push(new Particle(x, y, color));
+            }
+        }
+
+        function handleShoot() {
+            if (!canShoot) return;
+            canShoot = false;
+            playSoundEffect('shoot');
+            
+            // Visual web shoot
+            activeWebs.push(new WebShoot(currentHand.x, currentHand.y, currentHand.cursorX, currentHand.cursorY));
+
+            // Check collision with fireballs at cursor position
+            let hit = false;
+            for (let i = fireballs.length - 1; i >= 0; i--) {
+                let fb = fireballs[i];
+                if (fb.checkCollision(currentHand.cursorX, currentHand.cursorY, 40)) {
+                    hit = true;
+                    if (fb.isCorrect) {
+                        // Correct Catch
+                        score += 100;
+                        fb.state = 'caught';
+                        fb.stateTimer = 1000;
+                        playVoice('correct');
+                        createExplosion(fb.x + fb.width/2, fb.y + fb.height/2, true);
+                    } else {
+                        // Wrong Catch
+                        score -= 50;
+                        fb.state = 'exploding';
+                        fb.stateTimer = 500;
+                        playVoice('wrong');
+                        playSoundEffect('explode');
+                        createExplosion(fb.x + fb.width/2, fb.y + fb.height/2, false);
+                    }
+                    scoreDisplay.innerText = score;
+                    
+                    // Pop and push back to maintain 4 items smoothly, or let update remove them
+                    // We let update() handle removal to show animation
+                    break; // Only hit one per shot
+                }
+            }
+
+            // Cooldown logic
+            setTimeout(() => {
+                canShoot = true;
+            }, 500); // 0.5s cooldown
+        }
+
+        function detectHandGesture(landmarks) {
+            // Very simple open/close detection
+            // Landmark 0 is wrist. 5, 9, 13, 17 are metacarpophalangeal joints (base of fingers).
+            // 8, 12, 16, 20 are finger tips.
+            // If distance from tips to wrist is significantly less than base to wrist, it's a fist.
+            
+            const wrist = landmarks[0];
+            const indexTip = landmarks[8];
+            const indexBase = landmarks[5];
+            const middleTip = landmarks[12];
+            const middleBase = landmarks[9];
+
+            const distTip = Math.hypot(indexTip.x - wrist.x, indexTip.y - wrist.y);
+            const distBase = Math.hypot(indexBase.x - wrist.x, indexBase.y - wrist.y);
+            
+            // If the tip is closer to the wrist than expected, finger is curled
+            // A simple threshold: if tip distance is less than 1.2 * base distance, it's curled.
+            const isCurled = distTip < distBase * 1.5; 
+            
+            return isCurled;
+        }
+
+        // --- Main Game Loop ---
+        function gameLoop(currentTime) {
+            if (!lastTime) lastTime = currentTime;
+            const deltaTime = currentTime - lastTime;
+            lastTime = currentTime;
+
+            // Clear Canvas
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 1. Draw Background Images
+            // Draw Main Static Background
+            if (loadedImages.bg && loadedImages.bg.complete) {
+                // Cover background
+                const scale = Math.max(canvas.width / loadedImages.bg.width, canvas.height / loadedImages.bg.height);
+                const x = (canvas.width / 2) - (loadedImages.bg.width / 2) * scale;
+                const y = (canvas.height / 2) - (loadedImages.bg.height / 2) * scale;
+                ctx.drawImage(loadedImages.bg, x, y, loadedImages.bg.width * scale, loadedImages.bg.height * scale);
+            }
+
+            // 2. Draw Faint Camera Feed overlay (AR effect)
+            if (webcamRunning && video.videoWidth > 0 && gameState !== 'START') {
+                ctx.save();
+                ctx.globalAlpha = 0.15; // "จะจางมากๆ" (Very faint)
+                // Mirror video horizontally
+                ctx.translate(canvas.width, 0);
+                ctx.scale(-1, 1);
+                
+                // Cover behavior for video
+                const vScale = Math.max(canvas.width / video.videoWidth, canvas.height / video.videoHeight);
+                const vx = (canvas.width / 2) - (video.videoWidth / 2) * vScale;
+                const vy = (canvas.height / 2) - (video.videoHeight / 2) * vScale;
+                
+                ctx.drawImage(video, vx, vy, video.videoWidth * vScale, video.videoHeight * vScale);
+                ctx.restore();
+                
+                // 3. Process MediaPipe Hand Tracking
+                let startTimeMs = performance.now();
+                if (lastVideoTime !== video.currentTime) {
+                    lastVideoTime = video.currentTime;
+                    const results = handLandmarker.detectForVideo(video, startTimeMs);
+                    
+                    if (results.landmarks && results.landmarks.length > 0) {
+                        const landmarks = results.landmarks[0];
+                        
+                        // We use index finger base (5) or palm center for hand position
+                        // Note: MediaPipe coords are 0.0 to 1.0. We mirror X.
+                        currentHand.x = (1 - landmarks[9].x) * canvas.width;
+                        currentHand.y = landmarks[9].y * canvas.height;
+                        
+                        // Check Gesture
+                        const isFist = detectHandGesture(landmarks);
+                        
+                        if (isFist && !currentHand.isFist) {
+                            // Trigger shoot on edge transition (open -> fist)
+                            handleShoot();
+                        }
+                        currentHand.isFist = isFist;
+
+                        // Cursor calculation (1/3 distance above hand to not block view)
+                        // User requested: "เคอเซอร์ห่างๆ จากมือปล่อยใยแมงมุมประมาณ 1 ใน 3"
+                        const offsetY = canvas.height * 0.25; 
+                        currentHand.cursorX = currentHand.x;
+                        currentHand.cursorY = currentHand.y - offsetY;
+                        
+                    } else {
+                        // Move hand offscreen if not detected
+                        currentHand.x = -1000;
+                    }
+                }
+            }
+
+            if (gameState === 'PLAYING') {
+                // Game Logic updates
+                spawnFireballs();
+
+                // Update & Draw Fireballs
+                for (let i = fireballs.length - 1; i >= 0; i--) {
+                    let fb = fireballs[i];
+                    fb.update(deltaTime);
+                    fb.draw(ctx);
+
+                    // Remove if off screen or finished animation
+                    if (fb.y > canvas.height + fb.height || (fb.state !== 'falling' && fb.stateTimer <= 0)) {
+                        fireballs.splice(i, 1);
+                    }
+                }
+
+                // Update & Draw Webs
+                for (let i = activeWebs.length - 1; i >= 0; i--) {
+                    activeWebs[i].update(deltaTime);
+                    activeWebs[i].draw(ctx);
+                    if (!activeWebs[i].active) activeWebs.splice(i, 1);
+                }
+
+                // Particles
+                for (let i = particles.length - 1; i >= 0; i--) {
+                    particles[i].update(deltaTime);
+                    particles[i].draw(ctx);
+                    if (particles[i].life <= 0) particles.splice(i, 1);
+                }
+
+                // 4. Draw Hand and Cursor (AR Overlay)
+                if (currentHand.x > -500) {
+                    // Draw Hand Image
+                    const handSize = canvas.width * 0.2; // Responsive
+                    if (loadedImages.hand && loadedImages.hand.complete) {
+                        ctx.save();
+                        // Slight scale animation if making a fist
+                        if(currentHand.isFist) {
+                            ctx.translate(currentHand.x, currentHand.y);
+                            ctx.scale(0.9, 0.9);
+                            ctx.translate(-currentHand.x, -currentHand.y);
+                        }
+                        // Draw hand image centered on tracked point
+                        ctx.drawImage(loadedImages.hand, currentHand.x - handSize/2, currentHand.y - handSize/2, handSize, handSize);
+                        ctx.restore();
+                    }
+
+                    // Draw Cursor (Target Crosshair/Dot)
+                    ctx.beginPath();
+                    ctx.arc(currentHand.cursorX, currentHand.cursorY, 15, 0, Math.PI * 2);
+                    ctx.strokeStyle = currentHand.isFist ? "#FF0000" : "#00FFFF";
+                    ctx.lineWidth = 4;
+                    ctx.stroke();
+                    ctx.beginPath();
+                    ctx.arc(currentHand.cursorX, currentHand.cursorY, 5, 0, Math.PI * 2);
+                    ctx.fillStyle = currentHand.isFist ? "#FF0000" : "#00FFFF";
+                    ctx.fill();
+                    
+                    // Draw dashed line linking hand to cursor
+                    ctx.beginPath();
+                    ctx.setLineDash([5, 10]);
+                    ctx.moveTo(currentHand.x, currentHand.y);
+                    ctx.lineTo(currentHand.cursorX, currentHand.cursorY);
+                    ctx.strokeStyle = "rgba(255,255,255,0.5)";
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+                }
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+
+        // Timer Logic
+        function updateTimer() {
+            timeLeft--;
+            timeDisplay.innerText = timeLeft;
+            if (timeLeft <= 10) timeDisplay.classList.add("animate-ping");
+            
+            if (timeLeft <= 0) {
+                endGame();
+            }
+        }
+
+        function startGame() {
+            gameState = 'PLAYING';
+            score = 0;
+            timeLeft = GAME_DURATION;
+            fireballs = [];
+            activeWebs = [];
+            particles = [];
+            scoreDisplay.innerText = score;
+            timeDisplay.innerText = timeLeft;
+            timeDisplay.classList.remove("animate-ping");
+            
+            startScreen.classList.add("hidden");
+            gameOverScreen.classList.add("hidden");
+            hud.classList.remove("hidden");
+
+            Tone.start();
+            Tone.Transport.start();
+
+            clearInterval(timerInterval);
+            timerInterval = setInterval(updateTimer, 1000);
+        }
+
+        function endGame() {
+            gameState = 'GAMEOVER';
+            clearInterval(timerInterval);
+            hud.classList.add("hidden");
+            gameOverScreen.classList.remove("hidden");
+            finalScore.innerText = score;
+            Tone.Transport.stop();
+        }
+
+        // Initialize Everything
+        window.onload = async () => {
+            preloadImages();
+            
+            // MediaPipe prep
+            startBtn.disabled = true;
+            loadingStatus.classList.remove("hidden");
+            
+            await initializeHandTracking();
+            loadingStatus.innerText = "ระบบพร้อมแล้ว!";
+            loadingStatus.classList.remove("animate-pulse");
+            startBtn.disabled = false;
+
+            // Start game loop immediately for rendering background
+            requestAnimationFrame(gameLoop);
+        };
+
+        // UI Event Listeners
+        startBtn.addEventListener("click", async () => {
+            if(!webcamRunning) {
+                loadingStatus.innerText = "กำลังเปิดกล้อง...";
+                const camSuccess = await enableCam();
+                if(!camSuccess) {
+                    loadingStatus.innerText = "ไม่สามารถเปิดกล้องได้ ทดลองเล่นแบบไม่มี AR";
+                    // Proceed anyway if camera fails, fallback to mouse? 
+                    // For this strict requirement, we proceed but hand won't track.
+                }
+            }
+            initAudio();
+            startGame();
+        });
+
+        restartBtn.addEventListener("click", () => {
+            initAudio();
+            startGame();
+        });
+
+        // Fallback Mouse Control for testing/if camera fails
+        canvas.addEventListener("mousemove", (e) => {
+            if(gameState === 'PLAYING' && !webcamRunning) {
+                currentHand.x = e.clientX;
+                currentHand.y = e.clientY + 100;
+                currentHand.cursorX = currentHand.x;
+                currentHand.cursorY = currentHand.y - 100;
+            }
+        });
+        canvas.addEventListener("mousedown", (e) => {
+            if(gameState === 'PLAYING' && !webcamRunning) {
+                currentHand.isFist = true;
+                handleShoot();
+            }
+        });
+        canvas.addEventListener("mouseup", () => {
+            currentHand.isFist = false;
+        });
+
+    </script>
+</body>
+</html>
